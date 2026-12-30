@@ -186,7 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (email: string, password: string) => {
     const client = getSupabaseBrowserClient();
     if (!client) {
-      return { ok: false, error: "Supabase no está configurado en el entorno." };
+      return { ok: false, error: "El servicio de cuentas no está disponible en este entorno." };
     }
     const { error } = await client.auth.signInWithPassword({
       email: email.trim(),
@@ -203,7 +203,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signUp = useCallback(async (params: RegisterUserParams) => {
     const client = getSupabaseBrowserClient();
     if (!client) {
-      return { ok: false, error: "Supabase no está configurado en el entorno." };
+      return { ok: false, error: "El servicio de cuentas no está disponible en este entorno." };
     }
     const redirectUrl =
       typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
@@ -264,7 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resendConfirmation = useCallback(async (email: string) => {
     const client = getSupabaseBrowserClient();
     if (!client) {
-      return { ok: false, error: "Supabase no está configurado en el entorno." };
+      return { ok: false, error: "El servicio de cuentas no está disponible en este entorno." };
     }
     const redirectUrl =
       typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
@@ -308,7 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const requestPasswordReset = useCallback(async (email: string) => {
     const client = getSupabaseBrowserClient();
     if (!client) {
-      return { ok: false, error: "Supabase no está configurado en el entorno." };
+      return { ok: false, error: "El servicio de cuentas no está disponible en este entorno." };
     }
     const redirectUrl =
       typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
@@ -359,7 +359,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updatePassword = useCallback(async (newPassword: string) => {
     const client = getSupabaseBrowserClient();
     if (!client) {
-      return { ok: false, error: "Supabase no está configurado en el entorno." };
+      return { ok: false, error: "El servicio de cuentas no está disponible en este entorno." };
     }
     if (newPassword.length < 6) {
       return { ok: false, error: "La nueva contraseña debe tener al menos 6 caracteres." };

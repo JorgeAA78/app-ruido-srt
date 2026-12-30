@@ -107,7 +107,7 @@ export const MEMBERSHIP_CARDS: MembershipCardInfo[] = [
       { text: "Exportación a Excel oficial (.xlsx) de 5 hojas", included: true, highlight: true },
       { text: "Puntos de medición ilimitados para tu informe", included: true },
       { text: "Adjuntos de Calibración/Plano + Borrador de Conclusiones", included: true },
-      { text: "Sincronización en la nube (Supabase)", included: true },
+      { text: "Sincronización segura en la nube", included: true },
       { text: "Agente de IA Normativo Estricto (exclusivo abono Mensual/Anual)", included: false },
     ],
   },
@@ -151,7 +151,7 @@ export const MEMBERSHIP_CARDS: MembershipCardInfo[] = [
       { text: "Ayuda contextual con IA en los 42 campos del protocolo", included: true, highlight: true },
       { text: "Informes, puntos y expedientes ilimitados por 365 días", included: true },
       { text: "PDF Oficial limpio sin marca de agua + Excel (.xlsx 5 hojas)", included: true },
-      { text: "Adjuntos, borrador automático y nube Supabase", included: true },
+      { text: "Adjuntos, borrador automático y guardado en la nube", included: true },
     ],
   },
 ];

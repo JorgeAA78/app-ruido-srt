@@ -153,7 +153,7 @@ export function AuthModal() {
     if (!res.ok && res.error) {
       setError(res.error);
     } else {
-      setInfo("Perfil profesional actualizado correctamente en Supabase.");
+      setInfo("Perfil profesional actualizado correctamente.");
     }
   };
 
@@ -181,7 +181,7 @@ export function AuthModal() {
             </div>
             <div>
               <h2 className="text-sm font-bold">
-                {user ? "Mi Cuenta y Perfil Profesional" : "Cuenta en la Nube (Supabase)"}
+                {user ? "Mi Cuenta y Perfil Profesional" : "Ingresar a tu Cuenta"}
               </h2>
               <p className="text-[11px] text-slate-300">
                 Tus datos, protocolos y suscripción Pro vinculados a tu usuario.

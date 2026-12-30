@@ -98,7 +98,7 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
               <div>
                 <h3 className="font-bold text-slate-900">2. Aislamiento y seguridad (RLS)</h3>
                 <p className="mt-1">
-                  Los datos sincronizados en la nube se resguardan en PostgreSQL (Supabase) bajo
+                  Los datos sincronizados en la nube se resguardan en base de datos cifrada bajo
                   políticas estrictas de <strong>Row Level Security (RLS)</strong>: únicamente tu
                   cuenta autenticada puede leer, modificar o eliminar tus propios protocolos.
                 </p>

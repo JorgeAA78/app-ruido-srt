@@ -224,7 +224,7 @@ export default function HomePage() {
         await refreshSavedProtocols();
         setSaveFeedback(
           data.storageMode === "supabase_cloud"
-            ? "Guardado en tu nube Supabase"
+            ? "Guardado en la nube"
             : "Protocolo guardado en dispositivo"
         );
         setTimeout(() => setSaveFeedback(null), 3000);
@@ -806,8 +806,8 @@ export default function HomePage() {
                 </h2>
                 <p className="text-xs text-slate-500">
                   {storageMode === "supabase_cloud"
-                    ? "Sincronizado en la nube (Supabase RLS)."
-                    : "Guardado local en este equipo (ingresá con tu cuenta para sincronizar en Supabase)."}{" "}
+                    ? "Sincronizado de forma segura en la nube."
+                    : "Guardado local en este equipo (ingresá con tu cuenta para sincronizar en la nube)."}{" "}
                   {entitlements.maxSavedProtocols !== null
                     ? `Plan Gratuito: hasta ${entitlements.maxSavedProtocols} expediente.`
                     : "Plan Pro: ilimitados."}
