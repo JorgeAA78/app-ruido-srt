@@ -7,12 +7,15 @@ import {
 } from "@/config/plans";
 import { getSupabaseAdminClient } from "@/lib/supabaseServer";
 import {
+  cancelMercadoPagoPreapproval,
   createDemoPaidSession,
   createFreeDowngradeSession,
   createMercadoPagoCheckout,
+  createMercadoPagoPreapproval,
   getDurationDaysForBillingOption,
   resolveRequestSubscription,
   SubscriberDetails,
+  syncMercadoPagoPreapproval,
   upsertSupabaseUserSubscription,
 } from "@/services/subscriptionService";
 import { checkRateLimit, getClientIp } from "@/utils/rateLimiter";
@@ -61,14 +64,20 @@ export async function POST(request: NextRequest) {
     }
 
     const body = (await request.json().catch(() => ({}))) as {
-      action?: "checkout" | "activate_demo_pro" | "downgrade_free";
+      action?:
+        | "checkout"
+        | "activate_demo_pro"
+        | "downgrade_free"
+        | "cancel_auto_renew"
+        | "sync_preapproval";
       billingCycle?: BillingOption;
       email?: string;
+      preapprovalId?: string;
       subscriber?: SubscriberDetails;
     };
 
     const billingOption = parseBillingOption(body.billingCycle);
-    const { mercadoPagoAccessToken, allowDemoUpgrade } = getServerEnv();
+    const { mercadoPagoAccessToken, allowDemoUpgrade, appUrl } = getServerEnv();
     const { userId, email: authEmail } = await resolveRequestSubscription(request);
 
     const subscriber: SubscriberDetails = {
@@ -126,14 +135,83 @@ export async function POST(request: NextRequest) {
       return res;
     }
 
+    if (body.action === "cancel_auto_renew") {
+      if (!userId) {
+        return NextResponse.json(
+          { error: "Iniciá sesión para gestionar tu renovación automática." },
+          { status: 401 }
+        );
+      }
+      const result = await cancelMercadoPagoPreapproval(userId);
+      const updated = await resolveRequestSubscription(request);
+      return NextResponse.json(
+        {
+          cancelled: result.cancelled,
+          expiresAt: result.expiresAt,
+          session: updated.session,
+          planTier: getActivePlanTier(updated.session),
+          isPro: isActiveProSession(updated.session),
+          entitlements: getEntitlements(getActivePlanTier(updated.session)),
+        },
+        { status: 200 }
+      );
+    }
+
+    if (body.action === "sync_preapproval") {
+      if (!userId || !body.preapprovalId) {
+        return NextResponse.json({ synced: false }, { status: 400 });
+      }
+      const syncResult = await syncMercadoPagoPreapproval({
+        preapprovalId: body.preapprovalId,
+        expectedUserId: userId,
+      });
+      const updated = await resolveRequestSubscription(request);
+      return NextResponse.json(
+        {
+          synced: true,
+          activated: syncResult.activated,
+          preapprovalStatus: syncResult.status,
+          session: updated.session,
+          planTier: getActivePlanTier(updated.session),
+          isPro: isActiveProSession(updated.session),
+          entitlements: getEntitlements(getActivePlanTier(updated.session)),
+        },
+        { status: 200 }
+      );
+    }
+
     if (body.action === "checkout" && mercadoPagoAccessToken) {
+      // Abono Mensual con débito automático recurrente (Mercado Pago Preapproval) en producción HTTPS
+      if (billingOption === "monthly" && appUrl.startsWith("https://")) {
+        if (!userId) {
+          return NextResponse.json(
+            { error: "Iniciá sesión en tu cuenta antes de suscribirte al débito automático mensual." },
+            { status: 401 }
+          );
+        }
+        const { checkoutUrl, preapprovalId } = await createMercadoPagoPreapproval({
+          userId,
+          subscriber,
+        });
+        return NextResponse.json(
+          {
+            mode: "mercadopago",
+            recurring: true,
+            checkoutUrl,
+            preapprovalId,
+          },
+          { status: 200 }
+        );
+      }
+
+      // Pago único: Por 1 Informe ($10.000) o Abono Anual ($200.000) vía Checkout Pro
       const { checkoutUrl, preferenceId } = await createMercadoPagoCheckout({
         billingOption,
         userId,
         subscriber,
       });
       return NextResponse.json(
-        { mode: "mercadopago", checkoutUrl, preferenceId },
+        { mode: "mercadopago", recurring: false, checkoutUrl, preferenceId },
         { status: 200 }
       );
     }

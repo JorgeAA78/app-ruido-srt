@@ -16,6 +16,7 @@ export interface SubscriptionSession {
   plan: PlanTier;
   status: "active" | "inactive" | "expired";
   billingCycle: BillingOption | null;
+  autoRenew?: boolean;
   reportCredits: number;
   unlockedReports: UnlockedReportRecord[];
   provider: "free" | "demo" | "mercadopago" | "supabase";
@@ -29,6 +30,7 @@ export function createDefaultFreeSession(): SubscriptionSession {
     plan: "free",
     status: "inactive",
     billingCycle: null,
+    autoRenew: false,
     reportCredits: 0,
     unlockedReports: [],
     provider: "free",

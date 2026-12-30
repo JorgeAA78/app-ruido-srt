@@ -99,6 +99,7 @@ export function buildPurchaseConfirmationEmailHtml(params: {
   paymentId: string;
   expiresAtDisplay: string;
   includesAi: boolean;
+  isRecurring?: boolean;
   appUrl: string;
 }): string {
   const formattedAmount = new Intl.NumberFormat("es-AR", {
@@ -156,6 +157,11 @@ export function buildPurchaseConfirmationEmailHtml(params: {
             ? "<li><strong>Agente de IA Normativo Estricto</strong> desbloqueado (solo Res. S.R.T. N° 85/12 y Guía Práctica N° 2, con citas exactas).</li>"
             : ""
         }
+        ${
+          params.isRecurring
+            ? "<li><strong>Renovación automática mensual activa</strong> en Mercado Pago. Podés cancelar la renovación en cualquier momento desde la app o desde tu cuenta de Mercado Pago.</li>"
+            : ""
+        }
       </ul>
 
       <div style="margin: 24px 0; text-align: center;">
@@ -209,6 +215,45 @@ export function buildAdminNewSaleEmailHtml(params: {
         <tr><td style="padding: 4px 0; color: #64748b;">Pago MP ID:</td><td style="text-align: right; font-family: monospace;">#${params.paymentId}</td></tr>
         <tr><td style="padding: 4px 0; color: #64748b;">Vigente hasta:</td><td style="text-align: right;">${params.expiresAtDisplay}</td></tr>
       </table>
+    </div>
+  </div>
+</div>`;
+}
+
+export function buildCancellationEmailHtml(params: {
+  subscriberName: string;
+  expiresAtDisplay: string;
+  appUrl: string;
+}): string {
+  return `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background-color: #f8fafc; padding: 32px 16px; color: #0f172a;">
+  <div style="max-width: 540px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+    <div style="background-color: #0f172a; padding: 24px 28px; color: #ffffff;">
+      <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #22d3ee;">
+        Preciso H&amp;S · App Ruido Laboral
+      </div>
+      <h1 style="margin: 6px 0 0 0; font-size: 20px; font-weight: 700; color: #ffffff;">
+        Renovación automática cancelada
+      </h1>
+    </div>
+    <div style="padding: 28px; font-size: 14px; line-height: 1.6; color: #334155;">
+      <p style="margin: 0 0 14px 0;">
+        Hola <strong>${params.subscriberName || "Profesional"}</strong>, confirmamos que se canceló el débito automático mensual de tu suscripción en <strong>Mercado Pago</strong>.
+      </p>
+      <p style="margin: 0 0 18px 0;">
+        No se realizarán nuevos cobros. Vas a seguir teniendo acceso completo a tus funciones Pro hasta el <strong>${params.expiresAtDisplay}</strong>.
+      </p>
+      <div style="margin: 22px 0; text-align: center;">
+        <a
+          href="${params.appUrl}"
+          style="display: inline-block; background-color: #0891b2; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 12px 24px; border-radius: 10px;"
+        >
+          Volver a App Ruido Laboral
+        </a>
+      </div>
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+      <p style="margin: 0; font-size: 11px; color: #94a3b8;">
+        App Ruido Laboral · Preciso H&amp;S. Todos los derechos reservados.
+      </p>
     </div>
   </div>
 </div>`;

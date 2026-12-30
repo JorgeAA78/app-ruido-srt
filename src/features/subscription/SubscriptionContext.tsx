@@ -46,6 +46,10 @@ interface SubscriptionContextValue {
     billingOption: BillingOption,
     subscriber?: SubscriberDetails
   ) => Promise<{ ok: boolean; error?: string }>;
+  cancelAutoRenew: () => Promise<{ ok: boolean; error?: string; expiresAt?: string | null }>;
+  syncPreapproval: (
+    preapprovalId: string
+  ) => Promise<{ ok: boolean; activated?: boolean; error?: string }>;
   downgradeToFree: () => Promise<void>;
 }
 
@@ -167,6 +171,89 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     [getAuthHeaders, refreshSubscription]
   );
 
+  const cancelAutoRenew = useCallback(async () => {
+    try {
+      const res = await fetch("/api/subscription", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({ action: "cancel_auto_renew" }),
+      });
+      const data = (await res.json()) as {
+        cancelled?: boolean;
+        expiresAt?: string | null;
+        session?: SubscriptionSession;
+        planTier?: PlanTier;
+        isPro?: boolean;
+        entitlements?: PlanEntitlements;
+        error?: string;
+      };
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: data.error || "No se pudo cancelar la renovación automática.",
+        };
+      }
+      if (data.session && data.entitlements) {
+        setSession(data.session);
+        setPlanTier(data.planTier ?? (data.isPro ? "pro" : "free"));
+        setIsPro(Boolean(data.isPro));
+        setEntitlements(data.entitlements);
+      } else {
+        await refreshSubscription();
+      }
+      return { ok: true, expiresAt: data.expiresAt ?? null };
+    } catch {
+      return {
+        ok: false,
+        error: "Sin conexión con el servidor para cancelar la renovación automática.",
+      };
+    }
+  }, [getAuthHeaders, refreshSubscription]);
+
+  const syncPreapproval = useCallback(
+    async (preapprovalId: string) => {
+      try {
+        const res = await fetch("/api/subscription", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders(),
+          },
+          body: JSON.stringify({
+            action: "sync_preapproval",
+            preapprovalId,
+          }),
+        });
+        const data = (await res.json()) as {
+          activated?: boolean;
+          session?: SubscriptionSession;
+          planTier?: PlanTier;
+          isPro?: boolean;
+          entitlements?: PlanEntitlements;
+          error?: string;
+        };
+        if (!res.ok) {
+          return { ok: false, error: data.error };
+        }
+        if (data.session && data.entitlements) {
+          setSession(data.session);
+          setPlanTier(data.planTier ?? (data.isPro ? "pro" : "free"));
+          setIsPro(Boolean(data.isPro));
+          setEntitlements(data.entitlements);
+        } else {
+          await refreshSubscription();
+        }
+        return { ok: true, activated: Boolean(data.activated) };
+      } catch {
+        return { ok: false, error: "Error verificando la suscripción." };
+      }
+    },
+    [getAuthHeaders, refreshSubscription]
+  );
+
   const downgradeToFree = useCallback(async () => {
     try {
       const res = await fetch("/api/subscription", {
@@ -277,6 +364,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
         closePricingModal,
         refreshSubscription,
         startUpgrade,
+        cancelAutoRenew,
+        syncPreapproval,
         downgradeToFree,
       }}
     >

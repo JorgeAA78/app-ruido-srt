@@ -102,6 +102,10 @@ create index if not exists idx_user_subscriptions_status
 create index if not exists idx_user_subscriptions_email
   on public.user_subscriptions (subscriber_email);
 
+create index if not exists idx_user_subscriptions_external_id
+  on public.user_subscriptions (external_subscription_id)
+  where external_subscription_id is not null;
+
 -- 4. Tabla de eventos de pago (solo escritura/lectura desde backend webhook con service_role)
 create table if not exists public.payment_events (
   id bigint generated always as identity primary key,

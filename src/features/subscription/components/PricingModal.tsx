@@ -42,6 +42,7 @@ export function PricingModal() {
     paymentGatewayConfigured,
     demoUpgradeEnabled,
     startUpgrade,
+    cancelAutoRenew,
     downgradeToFree,
   } = useSubscription();
 
@@ -52,6 +53,9 @@ export function PricingModal() {
   const [phone, setPhone] = useState("");
   const [dniCuit, setDniCuit] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -96,6 +100,25 @@ export function PricingModal() {
     }
   };
 
+  const handleCancelAutoRenew = async () => {
+    setCancelling(true);
+    setError(null);
+    setStatusMessage(null);
+    const res = await cancelAutoRenew();
+    setCancelling(false);
+    setConfirmingCancel(false);
+    if (!res.ok) {
+      setError(res.error || "No se pudo cancelar el débito automático.");
+    } else {
+      const untilLabel = res.expiresAt
+        ? formatDateAr(res.expiresAt.slice(0, 10))
+        : "el cierre del período actual";
+      setStatusMessage(
+        `Renovación automática cancelada en Mercado Pago. Seguís teniendo acceso Pro hasta el ${untilLabel}.`
+      );
+    }
+  };
+
   return (
     <div className="no-print fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 p-0 sm:p-4 backdrop-blur-xs">
       <div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200">
@@ -110,7 +133,7 @@ export function PricingModal() {
                 Membresías App Ruido Laboral · Res. S.R.T. N° 85/12
               </h2>
               <p className="text-xs text-slate-300">
-                Elegí entre Plan Gratuito, pago único Por 1 Informe (\$10.000), Abono Mensual (\$20.000) o Abono Anual (\$200.000).
+                Elegí entre Plan Gratuito, pago único Por 1 Informe ($10.000), Abono Mensual automático ($20.000/mes) o Abono Anual ($200.000).
               </p>
             </div>
           </div>
@@ -138,31 +161,89 @@ export function PricingModal() {
 
           {/* Estado actual si ya tiene membresía paga */}
           {planTier !== "free" && session && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950">
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
-                <div>
-                  <p className="font-bold">
-                    Membresía Activa:{" "}
-                    {session.billingCycle ? MEMBERSHIP_LABELS[session.billingCycle] : "Plan Pro"}
-                  </p>
-                  <p className="text-emerald-800">
-                    {session.subscriberEmail} · Vigente hasta{" "}
-                    {session.expiresAt ? formatDateAr(session.expiresAt.slice(0, 10)) : "—"}
-                    {isPro
-                      ? " · Agente IA y todas las funciones Pro habilitadas."
-                      : " · PDF sin marca de agua y Excel habilitados (Agente IA exclusivo Abono Mensual/Anual)."}
-                  </p>
+            <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-bold">
+                        Membresía Activa:{" "}
+                        {session.billingCycle ? MEMBERSHIP_LABELS[session.billingCycle] : "Plan Pro"}
+                      </p>
+                      {session.autoRenew && (
+                        <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          Débito automático activo
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-emerald-800">
+                      {session.subscriberEmail} · Vigente hasta{" "}
+                      {session.expiresAt ? formatDateAr(session.expiresAt.slice(0, 10)) : "—"}
+                      {isPro
+                        ? " · Agente IA y todas las funciones Pro habilitadas."
+                        : " · PDF sin marca de agua y Excel habilitados (Agente IA exclusivo Abono Mensual/Anual)."}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {session.autoRenew && !confirmingCancel && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingCancel(true)}
+                      className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      Cancelar débito automático
+                    </button>
+                  )}
+                  {demoUpgradeEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => void downgradeToFree()}
+                      className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-100"
+                    >
+                      Cambiar a vista Gratis (probar bloqueo)
+                    </button>
+                  )}
                 </div>
               </div>
-              {demoUpgradeEnabled && (
-                <button
-                  type="button"
-                  onClick={() => void downgradeToFree()}
-                  className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-100"
-                >
-                  Cambiar a vista Gratis (probar bloqueo)
-                </button>
+
+              {confirmingCancel && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-[11px] text-slate-700">
+                  <span>
+                    ¿Confirmás cancelar la renovación automática mensual en Mercado Pago? No se
+                    volverá a cobrar y conservás tu Plan Pro hasta el{" "}
+                    <strong>
+                      {session.expiresAt ? formatDateAr(session.expiresAt.slice(0, 10)) : "vencimiento"}
+                    </strong>
+                    .
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => void handleCancelAutoRenew()}
+                      className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      {cancelling ? "Cancelando..." : "Sí, cancelar renovación"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => setConfirmingCancel(false)}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Mantener activa
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {statusMessage && (
+                <p className="rounded-lg border border-emerald-300 bg-white px-3 py-2 font-medium text-emerald-900">
+                  {statusMessage}
+                </p>
               )}
             </div>
           )}
@@ -377,9 +458,18 @@ export function PricingModal() {
                     : paymentGatewayConfigured
                     ? supabaseEnabled && !user
                       ? "Ingresá con tu cuenta para pagar con Mercado Pago"
+                      : selectedOption === "monthly"
+                      ? `Suscribirme ${formatArs(selectedPrice)}/mes con Mercado Pago`
                       : `Pagar ${formatArs(selectedPrice)} con Mercado Pago`
                     : `Activar ${selectedLabel} (Modo Prueba Local)`}
                 </button>
+
+                {paymentGatewayConfigured && selectedOption === "monthly" && (
+                  <p className="text-[11px] text-slate-300">
+                    Débito automático mensual por Mercado Pago (tarjeta o dinero en cuenta). Podés
+                    cancelar en 1 clic cuando quieras.
+                  </p>
+                )}
 
                 {!paymentGatewayConfigured && demoUpgradeEnabled && (
                   <p className="text-[11px] text-slate-400">

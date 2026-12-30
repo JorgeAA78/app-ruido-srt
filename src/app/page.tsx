@@ -61,7 +61,14 @@ const LOCAL_STORAGE_KEY = "app-ruido-current-protocol-v1";
 
 export default function HomePage() {
   const { user, accessToken, supabaseEnabled, openAuthModal, getAuthHeaders } = useAuth();
-  const { planTier, isPro, entitlements, openPricingModal, refreshSubscription } = useSubscription();
+  const {
+    planTier,
+    isPro,
+    entitlements,
+    openPricingModal,
+    refreshSubscription,
+    syncPreapproval,
+  } = useSubscription();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("hoja2");
   const [protocol, setProtocol] = useState<NoiseProtocol>(() =>
@@ -93,7 +100,37 @@ export default function HomePage() {
     }
 
     const subParam = params.get("subscription");
-    if (subParam === "success") {
+    const preapprovalIdParam = params.get("preapproval_id");
+    if (subParam === "preapproval_return") {
+      if (preapprovalIdParam) {
+        if (accessToken) {
+          setSaveFeedback("Confirmando tu suscripción mensual automática con Mercado Pago...");
+          void syncPreapproval(preapprovalIdParam).then((res) => {
+            if (res.activated) {
+              setSaveFeedback("¡Suscripción mensual activa! Ya tenés acceso completo al Plan Pro y al Agente IA.");
+            } else {
+              setSaveFeedback("Recibimos tu autorización. En instantes se activará tu suscripción mensual.");
+            }
+            setTimeout(() => setSaveFeedback(null), 6000);
+          });
+          params.delete("subscription");
+          params.delete("preapproval_id");
+          const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
+          window.history.replaceState({}, "", cleanUrl);
+        } else if (!supabaseEnabled) {
+          params.delete("subscription");
+          params.delete("preapproval_id");
+          window.history.replaceState({}, "", window.location.pathname);
+        }
+      } else {
+        setSaveFeedback("Verificando el estado de tu suscripción mensual en Mercado Pago...");
+        void refreshSubscription();
+        params.delete("subscription");
+        const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
+        window.history.replaceState({}, "", cleanUrl);
+        setTimeout(() => setSaveFeedback(null), 6000);
+      }
+    } else if (subParam === "success") {
       setSaveFeedback("¡Pago aprobado! Verificando tu suscripción Pro...");
       void refreshSubscription();
       params.delete("subscription");

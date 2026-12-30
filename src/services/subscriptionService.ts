@@ -11,6 +11,11 @@ import {
   getSupabaseAdminClient,
 } from "@/lib/supabaseServer";
 import {
+  buildCancellationEmailHtml,
+  sendResendEmail,
+} from "@/services/emailService";
+import { formatDateAr } from "@/utils/formatters";
+import {
   createDefaultFreeSession,
   encodeSubscriptionToken,
   getActivePlanTier,
@@ -50,7 +55,7 @@ export async function resolveRequestSubscription(
       client
         .from("user_subscriptions")
         .select(
-          "plan_tier, status, billing_cycle, report_credits, provider, current_period_end, updated_at"
+          "plan_tier, status, billing_cycle, report_credits, provider, external_subscription_id, current_period_end, updated_at"
         )
         .eq("user_id", user.id)
         .maybeSingle(),
@@ -79,6 +84,16 @@ export async function resolveRequestSubscription(
         new Date(data.current_period_end).getTime() < Date.now();
 
       if (!expired) {
+        const extSubId =
+          typeof data.external_subscription_id === "string"
+            ? data.external_subscription_id.trim()
+            : "";
+        const autoRenew = Boolean(
+          extSubId &&
+            !extSubId.startsWith("canceled:") &&
+            data.billing_cycle === "monthly" &&
+            data.plan_tier === "pro"
+        );
         return {
           userId: user.id,
           email: user.email ?? null,
@@ -86,6 +101,7 @@ export async function resolveRequestSubscription(
             plan: data.plan_tier as PlanTier,
             status: "active",
             billingCycle: (data.billing_cycle as BillingOption | null) ?? "monthly",
+            autoRenew,
             reportCredits: typeof data.report_credits === "number" ? data.report_credits : 0,
             unlockedReports,
             provider: "supabase",
@@ -133,11 +149,12 @@ export async function getRequestPlanTier(request: NextRequest): Promise<PlanTier
 export async function upsertSupabaseUserSubscription(params: {
   userId: string;
   planTier: PlanTier;
-  status: "active" | "inactive";
+  status: "active" | "inactive" | "canceled";
   billingCycle: BillingOption | null;
   reportCredits?: number;
   addReportCredits?: number;
   provider: "free" | "manual" | "mercadopago";
+  externalSubscriptionId?: string | null;
   expiresAt: string | null;
   amountArs?: number;
   lastPaymentId?: string | null;
@@ -174,6 +191,9 @@ export async function upsertSupabaseUserSubscription(params: {
   };
 
   if (typeof nextCredits === "number") row.report_credits = nextCredits;
+  if (params.externalSubscriptionId !== undefined) {
+    row.external_subscription_id = params.externalSubscriptionId;
+  }
   if (firstName) row.subscriber_first_name = firstName;
   if (lastName) row.subscriber_last_name = lastName;
   if (fullName) row.subscriber_full_name = fullName;
@@ -320,4 +340,229 @@ export async function createMercadoPagoCheckout(params: {
 
   const data = (await response.json()) as { id: string; init_point: string };
   return { checkoutUrl: data.init_point, preferenceId: data.id };
+}
+
+/**
+ * Crea una suscripción recurrente con débito automático mensual en Mercado Pago (Preapproval)
+ * para el Abono Mensual Pro ($20.000 ARS/mes).
+ * El cliente autoriza el débito en Mercado Pago y puede cancelarlo cuando quiera.
+ */
+export async function createMercadoPagoPreapproval(params: {
+  userId: string;
+  subscriber: SubscriberDetails;
+}): Promise<{ checkoutUrl: string; preapprovalId: string }> {
+  const { mercadoPagoAccessToken, appUrl } = getServerEnv();
+  if (!mercadoPagoAccessToken) {
+    throw new Error("MERCADO_PAGO_ACCESS_TOKEN no está configurado.");
+  }
+
+  const email = (params.subscriber.email ?? "").trim().toLowerCase().slice(0, 254);
+  if (!email || !email.includes("@")) {
+    throw new Error("Ingresá un email válido para autorizar el débito automático mensual.");
+  }
+
+  const monthlyPrice = getPriceForBillingOption("monthly");
+  const preapprovalBody = {
+    reason: "App Ruido SRT 85/12 — Abono Mensual Pro (Débito Automático)",
+    external_reference: params.userId,
+    payer_email: email,
+    auto_recurring: {
+      frequency: 1,
+      frequency_type: "months",
+      transaction_amount: monthlyPrice,
+      currency_id: "ARS",
+    },
+    back_url: `${appUrl}/?subscription=preapproval_return`,
+    status: "pending",
+  };
+
+  const response = await fetch("https://api.mercadopago.com/preapproval", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${mercadoPagoAccessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(preapprovalBody),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    console.error(`[MercadoPago] Preapproval HTTP ${response.status}:`, errBody.slice(0, 240));
+    throw new Error(
+      "No se pudo iniciar la suscripción automática con Mercado Pago. Verificá tu email o intentá nuevamente."
+    );
+  }
+
+  const data = (await response.json()) as { id: string; init_point: string };
+  return { checkoutUrl: data.init_point, preapprovalId: data.id };
+}
+
+/**
+ * Verifica el estado real de una suscripción recurrente (`preapproval`) en Mercado Pago
+ * al regresar el usuario a la app, y activa el Plan Pro si está `authorized` y coincide el `user_id`.
+ */
+export async function syncMercadoPagoPreapproval(params: {
+  preapprovalId: string;
+  expectedUserId: string;
+}): Promise<{ activated: boolean; status: string }> {
+  const { mercadoPagoAccessToken } = getServerEnv();
+  if (!mercadoPagoAccessToken) {
+    throw new Error("Pasarela no configurada.");
+  }
+
+  const cleanId = params.preapprovalId.trim();
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(cleanId)) {
+    throw new Error("Identificador de suscripción inválido.");
+  }
+
+  const response = await fetch(`https://api.mercadopago.com/preapproval/${cleanId}`, {
+    headers: { Authorization: `Bearer ${mercadoPagoAccessToken}` },
+  });
+
+  if (!response.ok) {
+    throw new Error("No se pudo verificar el estado de la suscripción en Mercado Pago.");
+  }
+
+  const preapproval = (await response.json()) as {
+    id: string;
+    status: string;
+    external_reference?: string;
+    payer_email?: string;
+    next_payment_date?: string;
+    auto_recurring?: {
+      transaction_amount?: number;
+      currency_id?: string;
+    };
+  };
+
+  if (preapproval.external_reference !== params.expectedUserId) {
+    throw new Error("La suscripción consultada no pertenece a esta cuenta.");
+  }
+
+  const amount = Number(preapproval.auto_recurring?.transaction_amount ?? 0);
+  const currency = preapproval.auto_recurring?.currency_id ?? "";
+  const minMonthly = getPriceForBillingOption("monthly");
+
+  if (preapproval.status === "authorized" && amount >= minMonthly && currency === "ARS") {
+    const admin = getSupabaseAdminClient();
+    let subscriber: SubscriberDetails = { email: preapproval.payer_email ?? "" };
+    if (admin) {
+      const { data: prof } = await admin
+        .from("user_profiles")
+        .select("first_name, last_name, email, phone, dni_cuit")
+        .eq("user_id", params.expectedUserId)
+        .maybeSingle();
+      if (prof) {
+        subscriber = {
+          firstName: prof.first_name ?? "",
+          lastName: prof.last_name ?? "",
+          email: prof.email || preapproval.payer_email || "",
+          phone: prof.phone ?? "",
+          dniCuit: prof.dni_cuit ?? "",
+        };
+      }
+    }
+
+    const fallbackEnd = Date.now() + 32 * 24 * 60 * 60 * 1000;
+    const nextPayMs = preapproval.next_payment_date
+      ? new Date(preapproval.next_payment_date).getTime()
+      : 0;
+    const periodEnd = new Date(
+      Math.max(fallbackEnd, Number.isFinite(nextPayMs) ? nextPayMs + 2 * 24 * 60 * 60 * 1000 : 0)
+    ).toISOString();
+
+    await upsertSupabaseUserSubscription({
+      userId: params.expectedUserId,
+      planTier: "pro",
+      status: "active",
+      billingCycle: "monthly",
+      provider: "mercadopago",
+      externalSubscriptionId: preapproval.id,
+      expiresAt: periodEnd,
+      amountArs: amount,
+      subscriber,
+    });
+
+    return { activated: true, status: preapproval.status };
+  }
+
+  return { activated: false, status: preapproval.status };
+}
+
+/**
+ * Cancela la renovación automática en Mercado Pago (`PUT /preapproval/{id}`) para el usuario autenticado.
+ * Conserva el acceso Pro hasta la fecha de vencimiento ya abonada (`current_period_end`).
+ */
+export async function cancelMercadoPagoPreapproval(userId: string): Promise<{
+  cancelled: boolean;
+  expiresAt: string | null;
+}> {
+  const { mercadoPagoAccessToken, resendApiKey, appUrl } = getServerEnv();
+  const admin = getSupabaseAdminClient();
+  if (!mercadoPagoAccessToken || !admin) {
+    throw new Error("Servicio de suscripciones no disponible.");
+  }
+
+  const { data: sub } = await admin
+    .from("user_subscriptions")
+    .select(
+      "external_subscription_id, current_period_end, subscriber_full_name, subscriber_email"
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const extId =
+    typeof sub?.external_subscription_id === "string"
+      ? sub.external_subscription_id.trim()
+      : "";
+
+  if (!extId || extId.startsWith("canceled:")) {
+    throw new Error("No tenés una renovación automática activa para cancelar.");
+  }
+
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(extId)) {
+    throw new Error("Identificador de suscripción inválido.");
+  }
+
+  const mpRes = await fetch(`https://api.mercadopago.com/preapproval/${extId}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${mercadoPagoAccessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ status: "cancelled" }),
+  });
+
+  if (!mpRes.ok) {
+    const errText = await mpRes.text().catch(() => "");
+    console.error(`[MercadoPago] Cancel preapproval HTTP ${mpRes.status}:`, errText.slice(0, 200));
+    throw new Error(
+      "No se pudo cancelar en Mercado Pago en este momento. También podés cancelarla desde tu app de Mercado Pago en «Suscripciones»."
+    );
+  }
+
+  await admin
+    .from("user_subscriptions")
+    .update({ external_subscription_id: `canceled:${extId}` })
+    .eq("user_id", userId);
+
+  const expiresAt = sub?.current_period_end ?? null;
+  if (resendApiKey && sub?.subscriber_email) {
+    const expiresAtDisplay = expiresAt
+      ? formatDateAr(expiresAt.slice(0, 10))
+      : "el cierre del período actual";
+    await sendResendEmail({
+      to: sub.subscriber_email,
+      subject: "Renovación automática cancelada — App Ruido Laboral",
+      html: buildCancellationEmailHtml({
+        subscriberName: sub.subscriber_full_name || sub.subscriber_email,
+        expiresAtDisplay,
+        appUrl,
+      }),
+    }).catch((err) =>
+      console.error("[Subscription] Error enviando correo de baja:", err instanceof Error ? err.message : err)
+    );
+  }
+
+  return { cancelled: true, expiresAt };
 }
